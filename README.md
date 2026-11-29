@@ -1,31 +1,83 @@
 # Gemma4-E4B Local LLM Project · Spec-Experts LLM Research
 
-> **在低規格硬體上運行大型語言模型——並以 Spec-Experts 七階段框架實現語義感知推論**  
-> Running LLMs on budget hardware with Spec-Experts 7-phase semantic-aware inference framework
+> **在低規格硬體上運行大型語言模型，並量測 MoE 模型的專家路由**
+> Running LLMs on budget hardware and measuring expert routing in a mixture-of-experts model
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![llama-server b8679](https://img.shields.io/badge/llama.cpp-b8679-green.svg)](https://github.com/ggml-org/llama.cpp)
-[![Research Paper](https://img.shields.io/badge/PhD_Thesis-Spec--Experts_LLM-purple.svg)](https://gist.github.com/sipurchen/53f3a0908e6ff6bd2c05fbb1bfd04adf)
-[![Branch](https://img.shields.io/badge/branch-SpecExpertsResearch-orange.svg)](https://github.com/sipurchen/klchen/tree/SpecExpertsResearch)
+[![Branch](https://img.shields.io/badge/branch-BestSetupLLMs-orange.svg)](https://github.com/sipurchen/klchen/tree/BestSetupLLMs)
 
 ---
 
-## Spec-Experts LLM 研究論文 / Research Paper
+## 論文 / Thesis
 
-> **博士等級研究論文** — 語義邊界偵測、動態專家路由與自強化推理在資源受限本地 LLM 部署的七階段研究  
-> PhD-level research: 7-phase framework for semantic boundary detection, dynamic expert routing, and self-reinforcing inference on resource-constrained hardware.
-
-| 語言 | 連結 |
+| 語言 | 檔案 |
 |------|------|
-| 中文版論文（七章完整版） | [thesis_zh.md](https://gist.github.com/sipurchen/53f3a0908e6ff6bd2c05fbb1bfd04adf#file-thesis_zh-md) |
-| English Version (all 7 phases) | [thesis_en.md](https://gist.github.com/sipurchen/53f3a0908e6ff6bd2c05fbb1bfd04adf#file-thesis_en-md) |
+| 中文 | [docs/thesis_zh.md](docs/thesis_zh.md) |
+| English | [docs/thesis_en.md](docs/thesis_en.md) |
 
-**Branch:** [`SpecExpertsResearch`](https://github.com/sipurchen/klchen/tree/SpecExpertsResearch)
+內容包含相關研究回顧、七階段系統原型、Gemma4 26B-A4B 的專家路由量測、專家池重放、router LoRA，以及 embedding 與檢索增強的延伸實驗。各部分的證據等級見論文 §6.4。本研究使用生成式 AI 工具協助，揭露內容見論文文末。
 
 ---
 
-## 七階段技術總覽 / Seven-Phase Technology Overview
+## 研究總覽 / Studies
+
+| 研究 | 日期 | 狀態 | 文件與程式 |
+|---|---|---|---|
+| Gemma4 E4B（稠密）本機部署與模型速度比較 | 2026-04 | GT 1030 實測 | [comparison_report](docs/comparison_report.md) |
+| 七階段 Spec-Experts 原型 | 2026-06 | 功能測試；準確率與效果未評估 | `monitor/` 等（見專案結構） |
+| LocalAI 功能比較 | 2026-09 | 文件調查 | [localai_comparison](docs/localai_comparison.md) |
+| Gemma4 26B-A4B 的 VRAM／速度基準 | 2026-09 | GT 1030 實測 | [vram_benchmark](docs/gemma4_26b_a4b_vram_benchmark.md) |
+| VLM／Coder／Planner 角色模型篩選 | 2026-09 | GT 1030 實測 | [role_expert_screening](docs/role_expert_screening.md) |
+| 專家路由可觀測性與語料設計 | 2026-09 | 規劃文件 | [visibility_plan](docs/expert_routing_visibility_plan.md)、[corpus_design](docs/expert_affinity_corpus_design.md)、[test_plan](docs/test_plan_vram_opt_streaming_experts.md) |
+| 類型親和（Tier 1）、逐 token 局部性（Tier 2）、專家池重放 | 2026-11 | gx10 受限條件實測，部分於 GT 1030 重放 | 論文 §5.3–§5.5；`scripts/tier2_locality.py`、`scripts/pool_replay.py` |
+| 以 router LoRA 縮小專家集合（H2） | 2026-11 | gx10 實測，留出與全新 session | [h2_adapter_plan](docs/h2_adapter_plan_2026-11-14.md)；`scripts/h2_*.py` |
+| Embedding 選池、路由指紋、檢索增強回答 | 2026-11 | gx10 實測，判準預先登記 | [研究規劃與驗收](docs/embedding_research_plan_2026-11-19.md)、[RAG 架構](docs/rag_architecture_2026-11-19.md)、`docs/embedding_plan/evidence/` |
+| RTX 2050 部署 | 2026-04 | 規劃文件，未實測 | [RTX2050 plan](docs/RTX2050_LLM_Harness_Plan.md) |
+
+### 假設與判定
+
+| 假設 | 內容 | 結果 | 判定 |
+|---|---|---|---|
+| H1 | 相鄰 token 專家集合交集機率 ≥ 0.85 | 0.915（均勻隨機 0.412；打亂順序 0.737） | 支持 |
+| H2 | router LoRA 使專家集合縮小 ≥ 30%，top-1 一致率 ≥ 0.85，ΔNLL ≤ 0.15 | 留出：−33.2%、0.843、+0.043；全新：−27.5%、0.835、+0.103 | 基本支持（非常接近三項同時成立；門檻為研究假設值） |
+| H3 | 區塊邊界類型預取的命中率高於 token 層級 LRU | C=57：0.940 對 0.939 | 尚未觀察到優勢 |
+| H4 | embedding 選池優於手工類型池 | 固定池 C≥48：+0.02～+0.025；C=32：+0.012；允許補載時無差異 | 尚未觀察到優勢 |
+| H4c | embedder 每 chunk ≤ 1.0 s 且 ≤ 300 MiB | bge-small 0.7 s、392 MiB（gx10 CUDA 版） | 延遲達成，記憶體未達成 |
+| H5 | 路由指紋選池與下一層預測優於基準 | C1 +0.094、C2 +0.214 | 支持 |
+| H6 | 檢索 hit@3 ≥ 0.85，且端到端提升 ≥ 0.20（新增 ≤ 1024 token） | hit@3：BM25 0.650、最佳 embedding 0.525；端到端 +0.40～+0.56 | 部分支持 |
+
+### 專家路由量測（Gemma4 26B-A4B）
+
+語料為 10 個自生成對話 session（逐 token 序列約 6.8 萬 token；累計計數約 204 萬 token）。
+
+| 研究項目 | 結果 |
+|---|---|
+| 各類型專家集合大小（涵蓋 90% 路由質量，每層 128 個） | reasoning 62、code 49、factual 50、creative 52 |
+| 類型分離度（組間／組內比，層中位數） | reasoning／code 6.67、code／factual 10.32、reasoning／factual 2.25；含 creative 的組合 0.55–1.47 |
+| 相鄰 token 局部性，GT 1030 重放前 1280 token | 0.910（與 gx10 專家使用矩陣相關 0.9972） |
+| 專家池命中率（每層 57 個） | 類型預取 0.940、LRU 0.939、固定類型池 0.865 |
+| 只動 attention／稠密 MLP 的 LoRA | 專家集合大小變化 0% |
+
+量測以 ctypes 自 llama.cpp 讀取各層路由器 top-k（`affinity_pipeline/tier2_ctypes.py`）。復現指令見論文附錄 C，原始紀錄在 `tools/slice_runner/runs/S8/`。
+
+### Embedding 延伸（12 個 session 留一法；24 題端到端）
+
+| 研究項目 | 結果 |
+|---|---|
+| 路由指紋固定池 vs 類型池（C=57） | 0.914 vs 0.865 |
+| 檢索增強後的 24 題關鍵事實平均分 | 0.076 → 0.53～0.63；只取前 2 段時新增 prompt 最大 703 token，+0.40～+0.43 |
+| 文件檢索 hit@3（40 題） | BM25 0.650、Qwen3-Embedding-0.6B 0.525 |
+| `multilingual-e5-small` 英文題 hit@3 0.10 的診斷 | 前綴、截斷、跨語言偏差皆非原因；向量空間對比度最低；原因部分查明 |
+
+復現指令見論文附錄 D。速度與記憶體為 gx10 的量測，目標機器需另行量測。
+
+---
+
+## 七階段系統原型 / Seven-Phase Prototype
+
+Phase 4 的專家路由有實測；其餘階段目前僅完成功能層級的測試。
 
 ### Phase 1 — 外部多訊號監控器 (External Multi-Signal Monitor)
 
@@ -43,10 +95,7 @@
 
 $$\text{emit}(c_i) \iff |i - i_{\text{last}}| \geq W_m \;\land\; [\text{role-tag} \;\lor\; |\mathcal{C}_i^{W_m}| \geq 2], \quad W_m = 12$$
 
-**實測結果（Qwen3-1.7B，GT 1030）：**
-- PPL z 分數峰值：4.3 至 407.2（境界轉換高達 204×閾值）
-- 即時熵偵測：5.1 tok/s，Δ=0.41 > 0.35
-- 7/7 整合測試通過
+**驗證狀態：** 以手寫輸入的功能測試通過；2026-06 有一次 GT 1030 即時執行紀錄（5.1 tok/s，原始輸出未保存）。沒有標註資料，偵測的精確率與召回率未知。
 
 ---
 
@@ -62,7 +111,7 @@ $$\text{VRAM}(56\text{MB}) \xrightarrow{\text{LRU}} \text{RAM}(512\text{MB}) \xr
 
 $$\text{cost}(C_i) = \frac{\text{age}(C_i) \cdot \text{size}(C_i)}{\pi(C_i)}, \quad \pi_{\text{code}}=1.5 > \pi_{\text{factual}}=1.2 > \pi_{\text{creative}}=0.8 > \pi_{\text{reasoning}}=0.5$$
 
-**有效上下文擴展：** 2K → 18K+ tokens（VRAM 2K + RAM 4K + 磁碟 12K）
+**容量設定：** VRAM 2K + RAM 4K + 磁碟 12K tokens（設定值加總，非實測可用上下文）。僅以合成張量測試。
 
 ---
 
@@ -79,33 +128,17 @@ $$\text{cost}(C_i) = \frac{\text{age}(C_i) \cdot \text{size}(C_i)}{\pi(C_i)}, \q
 | 對數機率偏置 | $\ell'_j = \ell_j + b_j$ | Token 分佈塑形 |
 | 前綴預熱 | 前置概念激活 token | 即時方向觸發 |
 
-**引導向量庫：** `code_quality`(α=15.0), `reasoning`(α=12.0), `creative`(α=10.0), `factual`(α=8.0), `concise`(α=10.0)
+**概念提示庫：** `code_quality`、`reasoning`、`creative`、`factual`、`concise`（α 只決定提示排列順序）。引導對輸出的效果未量測。
 
 ---
 
-### Phase 4 — 專家 RAM 池（MoE 26B+）(Expert RAM Pool)
+### Phase 4 — 專家 RAM 池（MoE）(Expert RAM Pool)
 
-**模組：** `spec_experts/expert_ram_pool.py`
+**模組：** `spec_experts/expert_ram_pool.py` · **重放：** `scripts/pool_replay.py`
 
-基於語義邊界事件的 MoE 專家預取，避免推論中途 VRAM 載入：
+在每個 MoE 層維持一個固定容量的專家池，比較三種策略：token 層級 LRU、每類型固定池、區塊邊界類型預取加 LRU。Gemma4 26B-A4B 的真實路由重放顯示類型預取與 LRU 的命中率相當（見上方假設表）。程式中 Mixtral 與 DeepSeek 的類型專家集合是示範用的設定值，不是量測結果。
 
-| 區塊類型 | 親和力專家集（Mixtral-8x7B，理論估算） |
-|---------|---------------------------|
-| reasoning | {0, 1, 3, 7} |
-| code | {2, 4, 5, 6} |
-| factual | {0, 2, 4} |
-| creative | {1, 3, 6, 7} |
-
-**支援模型：**
-- `mixtral-8x7b-q2`：8 專家，每個 1.875 GB，7 GB RAM → 3/8 預熱
-- `deepseek-coder-v2-lite-q4`：64 專家，每個 0.25 GB，7 GB RAM → 8/64 預熱
-- `deepseek-v3-671b-q2`：256 專家，每個 0.82 GB（Mac M4 前 33 個常駐 UMA）
-
-**Spec-Experts 路由節省（理論估算）：** 20 區塊會話節省 ~1.76 s（Mixtral Q2, DDR3 17 GB/s）；Gemma4 26B-A4B 的實測見下方「近期研究」
-
-**實測（Gemma4 26B-A4B，128 experts/8 active，GT 1030）：** `-ngl 10 -c 16384` 實測 1682 MiB VRAM（<1.7GB 目標內），但 decode 僅 **4.22 tok/s**（CPU 跑 expert FFN 的硬頻寬上限，非配置問題）。完整方法論與 ngl/ctx 對照表見 [docs/gemma4_26b_a4b_vram_benchmark.md](docs/gemma4_26b_a4b_vram_benchmark.md)。
-
-**LocalAI 借鏡：** `--override-tensor` 策略對應 LocalAI 的 `cpu_moe`/`override_tensor` 慣例（見 [docs/localai_comparison.md](docs/localai_comparison.md)）；本專案的語義感知 expert prefetch（本 Phase）在 LocalAI 中不存在，屬本專案獨有貢獻。
+**實測（GT 1030）：** `-ngl 10 -c 16384` 使用 1682 MiB VRAM，解碼 4.22 tok/s（專家 FFN 在 CPU，受 DDR3 頻寬限制）。方法與 ngl／ctx 對照見 [docs/gemma4_26b_a4b_vram_benchmark.md](docs/gemma4_26b_a4b_vram_benchmark.md)。
 
 ---
 
@@ -115,7 +148,7 @@ $$\text{cost}(C_i) = \frac{\text{age}(C_i) \cdot \text{size}(C_i)}{\pi(C_i)}, \q
 
 跨設備多模態視覺-文字路由：
 
-| 設備 | 模型 | 後端 | ngl | VRAM | FPS |
+| 設備 | 模型 | 後端 | ngl | VRAM | FPS（預設估計值，未實測） |
 |------|------|------|-----|------|-----|
 | GT 1030 | moondream-2B Q4_K_M | Vulkan | 8 | 800 MB | 1.5 |
 | Jetson Nano | MobileVLM-1.7B Q4 | CUDA | 32 | 2 GB | 10.0 |
@@ -126,31 +159,21 @@ $$\text{cost}(C_i) = \frac{\text{age}(C_i) \cdot \text{size}(C_i)}{\pi(C_i)}, \q
 
 ---
 
-### Phase 6 — Mac M4 Metal 專家池（200B+ MoE）(Mac M4 Metal Expert Pool)
+### Phase 6 — Mac M4 Metal 專家池 (UMA Expert Pool)
 
 **模組：** `mac_m4/metal_expert_pool.py`
 
-利用 Mac Mini M4 32 GB UMA 的獨特優勢：
+設計與容量估算；研究期間沒有該設備。
 
-| 特性 | 數值 | 優勢 |
+| 項目 | 數值 | 性質 |
 |------|------|------|
-| UMA 頻寬 | 120 GB/s | vs PCIe 3.0×4 的 8 GB/s（15× 提升） |
-| NVMe 速度 | 7 GB/s | 專家分頁載入：0.82 GB / 7 = 117 ms |
-| Flash Attention | 啟用（Metal 後端） | $O(N^2) \to O(N)$，GT 1030 無法啟用 |
-| DS-V3 前 33 專家 | 33 × 0.82 GB = 27 GB | 常駐 UMA，覆蓋 >80% 使用模式 |
-
-**llama-server 啟動參數：**
-```bash
-llama-server --model <GGUF_PATH>/deepseek-v3.gguf \
-  --n-gpu-layers 99 --flash-attn --mlock \
-  --ctx-size 16384 --n-predict 4096
-```
-
-**Spec-Experts 路由效益（DS-V3，20 區塊）：** 40 次切換 → 24 次，節省 1.87 s
+| UMA 頻寬 | 120 GB/s | 廠商規格 |
+| NVMe 單一專家載入 | 0.82 GB ÷ 7 GB/s ≈ 117 ms | 估算（DeepSeek-V3） |
+| 33 個專家常駐 | 約 27 GB，可放入 32 GB | 估算；覆蓋率未量測 |
 
 ---
 
-### Phase 7 — AGI 自迴圈 (AGI Self-Loop)
+### Phase 7 — 自迴圈蒸餾 (Self-Loop Distillation)
 
 **模組：** `agi/self_loop.py`
 
@@ -170,7 +193,7 @@ llama-server --model <GGUF_PATH>/deepseek-v3.gguf \
 
 **高品質樣本（Q ≥ 0.7）匯出為 JSONL 訓練數據**
 
-**品質趨勢（6 次迭代示範）：** +0.030/iter（0.60 → 0.75，線性迴歸 β̂ > 0）
+**驗證狀態：** 評分、匯出與趨勢函式的功能測試通過；完整迴圈未執行，沒有品質改善的實驗結果。
 
 ---
 
@@ -199,26 +222,15 @@ llama-server --model <GGUF_PATH>/deepseek-v3.gguf \
 | DeepSeek-r1 1.5B (Ollama) | 14.98 | 11.51 | 11.13 | **12.5** |
 | Gemma4 E4B (llama-server) | 1.42 | 2.19 | 2.09 | **1.9** |
 
-### Spec-Experts Phase 1 實測（GT 1030 + Qwen3-1.7B）
+### Spec-Experts 原型的功能測試
 
-| 組件 | 狀態 | 關鍵指標 |
+| 組件 | 測試輸入 | 結果 |
 |------|------|---------|
-| RoleTagParser | **PASS** | 4 邊界（CoT+程式碼），6（混合） |
-| PerplexitySpikeMonitor | **PASS** | 6 尖峰，z 分數 4.3–407.2 |
-| SignalFusion | **PASS** | 發射 4/6，遲滯抑制 2 |
-| 即時熵監控器 | **PASS** | 5.1 tok/s，Δ=0.41 |
-| **整合測試** | **7/7 PASS** | |
-
-### Phase 2–7 結構驗證
-
-| Phase | 驗證內容 | 結果 |
-|-------|---------|------|
-| P2 KV 卸載 | 三層儲存/取回，float16 往返 | **PASS** |
-| P3 引導 | 4 種類型 × 引導配置 | **PASS** |
-| P4 專家池 | Mixtral+DS-Coder 結構/模擬驗證，50–100% 命中率（本機無此兩顆權重；Gemma4 26B-A4B 實測見 §調校理論基礎 5） | **PASS（結構）** |
-| P5 邊緣 VLM | 4 設備 × 硬體配置 | **PASS** |
-| P6 Mac M4 | UMA 池規劃，Flash Attn | **PASS** |
-| P7 自迴圈 | 4 蒸餾樣本，+0.030/iter | **PASS** |
+| RoleTagParser | 兩段手寫文字 | 4 與 6 個邊界 |
+| PerplexitySpikeMonitor | 人工設定的對數機率序列 | 6 個尖峰事件（z 2.2–407.2） |
+| SignalFusion | 6 個人工候選 | 發射 4 個 |
+| Phase 2–7 | 合成或手寫輸入 | 程式可執行（`tests/phase2_7_demo.py`） |
+| 即時監控與 7 項整合測試 | GT 1030 + Qwen3-1.7B（2026-06） | 紀錄為通過；原始輸出未保存 |
 
 ---
 
@@ -240,41 +252,19 @@ llama-server --model <GGUF_PATH>/deepseek-v3.gguf \
 ## 專案結構 / Project Structure
 
 ```
-Gemma4_E4B_Project/
-├── monitor/
-│   ├── attention_entropy.py      # Phase 1: Shannon 熵監控器
-│   ├── perplexity_spike.py       # Phase 1: 困惑度 z 分數監控器
-│   ├── role_tag_parser.py        # Phase 1: 角色標籤有限狀態機
-│   └── signal_fusion.py          # Phase 1: 優先權加權訊號融合
-├── segmentor/
-│   └── chunk_classifier.py       # Phase 1: 語義區塊分類器
-├── kv/
-│   ├── kv_serializer.py          # Phase 2: .kvbin 格式序列化
-│   └── kv_offload_manager.py     # Phase 2: 三層 VRAM/RAM/Disk LRU
-├── spec_experts/
-│   ├── controller.py             # FastAPI :8090 路由控制器
-│   ├── tool_session.py           # 熱切換 llama-server（單 VRAM 槽）
-│   ├── directional_steering.py   # Phase 3: 方向性引導
-│   └── expert_ram_pool.py        # Phase 4: MoE 專家 RAM 預取池
-├── edge/
-│   └── vlm_router.py             # Phase 5: 邊緣 VLM 多設備路由
-├── mac_m4/
-│   └── metal_expert_pool.py      # Phase 6: Mac M4 UMA 專家池
-├── agi/
-│   └── self_loop.py              # Phase 7: LoRA 適配器池 + 串流蒸餾
-├── tests/
-│   ├── phase1_monitor_demo.py    # Phase 1 即時示範（需 llama-server :8080）
-│   ├── phase2_7_demo.py          # Phase 2-7 結構驗證（離線）
-│   ├── spec_experts_test.py      # 7/7 整合測試
-│   ├── benchmark_all_models.py   # 基礎 benchmark
-│   └── results_text.json         # 最新測試結果
-├── docs/
-│   ├── thesis_en.md              # 英文博士論文（七章）
-│   └── thesis_zh.md              # 中文博士論文（七章）
-├── api/
-│   ├── gemma4_api_server.py      # FastAPI OpenAI-compatible server
-│   └── gemma4_client.py          # Python client
-└── bin/llama-cpp/                 # llama-server b8679 Vulkan Windows binary (download: bin/README.md)
+├── monitor/  segmentor/          # Phase 1: 熵、困惑度、角色標籤、訊號融合、區塊分類
+├── kv/                           # Phase 2: .kvbin 序列化、三層 LRU
+├── spec_experts/                 # Phase 3-4: 引導、專家 RAM 池、FastAPI 控制器 :8090
+├── edge/  mac_m4/  agi/          # Phase 5-7
+├── affinity_pipeline/            # 語料生成、Tier 2 量測、共用 embedder 封裝
+├── scripts/                      # 量測、重放、H2 訓練、embedding 與 RAG 評估
+├── config/                       # 機器設定、llama.cpp 結構位移
+├── data/                         # 路由語料（v2；v1 已棄用）、RAG 題目與 chunk
+├── tools/slice_runner/           # 受限主機上的白名單執行器與實驗紀錄
+├── tests/                        # 原型示範、affinity_pipeline 與 embedding 單元測試
+├── docs/                         # 論文（中英）、研究規劃、基準與證據
+├── api/  agents/  backend/       # OpenAI 相容伺服器、代理節點、Vulkan 基準腳本
+└── bin/llama-cpp/                # llama-server 執行檔（下載方式見 bin/README.md）
 ```
 
 ---
@@ -285,9 +275,8 @@ Gemma4_E4B_Project/
 
 ```
 理論最大 tok/s = 記憶體頻寬 / 模型大小
-DDR3 i5-4460   = 17 GB/s ÷ 5.03 GB = 3.4 tok/s
+DDR3 i5-4460   = 17 GB/s（假定有效頻寬） ÷ 5.03 GB = 3.4 tok/s
 GT 1030 VRAM   = 48 GB/s ÷ 5.03 GB = 9.5 tok/s
-Mac M4 UMA     = 120 GB/s ÷ 3.5 GB = ~34 tok/s (Mixtral-8x7B Q2 激活部分)
 ```
 
 ### 2. Q4_K_M 量化
@@ -299,9 +288,9 @@ Q4_K_M:   7.5B × 0.67 bytes = 5.03 GB（KV 矩陣保持 6-bit）
 
 ### 3. Shannon 熵語義偵測
 
-$$H_i = -\sum_{j=1}^k \tilde{p}_j \log_2 \tilde{p}_j, \quad \tilde{p}_j = \frac{\exp(\ell_j)}{\sum_{j'}\exp(\ell_{j'})}$$
+$$H_i = -\sum_{j=1}^k \tilde{p}_j \ln \tilde{p}_j, \quad \tilde{p}_j = \frac{\exp(\ell_j)}{\sum_{j'}\exp(\ell_{j'})}$$
 
-低 H → 程式碼/結構化輸出；高 H → 推理/創意；驟降 → 語義狀態轉換。
+設計假設：低 H 多見於程式碼與結構化輸出，高 H 多見於推理與創意，驟降表示狀態轉換（未以標註資料檢驗）。
 
 ### 4. CPU 親和性
 
@@ -316,8 +305,8 @@ Gemma4 26B-A4B（Q4_K_M 17 GB；30 層、每層 128 個 experts、每 token 啟�
 
 - VRAM/ngl 預算：`-ngl 10 -c 16384` = 1682 MiB、`-ngl 11 -c 8192` = 1672 MiB（皆 <1.7 GB）；ngl 超過即 OOM。
 - 吞吐：decode **4.22 tok/s**（expert FFN 全部留 CPU，受 DDR3 頻寬限制）。
-- Expert 路由量測：以 `llama-imatrix` 讀出每層 128 個 experts 的實際路由次數（詳見下方「近期研究」）。
-- 詳見分支 `VRAM-Opt-StreamingExperts` 的 `docs/gemma4_26b_a4b_vram_benchmark.md`、`docs/expert_affinity_corpus_design.md`。
+- Expert 路由量測：以 `llama-imatrix` 讀出每層 128 個 experts 的實際路由次數（詳見上方「研究總覽」）。
+- 詳見 [vram_benchmark](docs/gemma4_26b_a4b_vram_benchmark.md)、[corpus_design](docs/expert_affinity_corpus_design.md)。
 
 ---
 
@@ -327,8 +316,8 @@ Gemma4 26B-A4B（Q4_K_M 17 GB；30 層、每層 128 個 experts、每 token 啟�
 
 ```bash
 git clone https://github.com/sipurchen/klchen
-git checkout SpecExpertsResearch
-cd Gemma4_E4B_Project
+cd klchen
+git checkout BestSetupLLMs
 
 # Phase 2-7 結構驗證（不需要模型文件）
 python tests/phase2_7_demo.py
@@ -350,6 +339,12 @@ python tests/phase1_monitor_demo.py
 ```bash
 # 需要 FastAPI 控制器在 :8090
 python tests/spec_experts_test.py
+```
+
+### 單元測試（量測與 embedding 程式）
+
+```bash
+python -m pytest tests/affinity_pipeline tests/embedding
 ```
 
 ### Gemma4 基礎 Benchmark
@@ -394,14 +389,15 @@ psutil.cpu_affinity([2, 3])  # llama-server 固定至核心 2+3
 
 ---
 
-## 硬體升級建議 / Hardware Upgrade Path
+## 硬體升級方向 / Hardware Upgrade Path
 
-| 平台 | Spec-Experts 支援 | Gemma4 tok/s | 記憶體頻寬 | 備註 |
-|------|-----------------|-------------|-----------|------|
-| i5-4460 + GT 1030（現況） | Phase 1-5（Vulkan） | ~2 tok/s | DDR3 17 GB/s | VRAM 限制 MoE |
-| RTX 2050 4GB | Phase 1-5（CUDA） | ~16 tok/s | GDDR6 112 GB/s | Mixtral Q2_K 部分卸載 |
-| **Mac Mini M4 32GB** | **Phase 1-7 完整** | **~19 tok/s** | **UMA 120 GB/s** | **Flash Attn + DS-V3 前 33 專家** |
-| RTX 3060 12GB | Phase 1-7 | ~48 tok/s | GDDR6 360 GB/s | Mixtral-8x7B 全 GPU |
+只有第一列經過實測；其他平台未取得，不列速度估計。
+
+| 平台 | 記憶體頻寬 | 狀態 |
+|------|-----------|------|
+| i5-4460 + GT 1030 2 GB（現況） | DDR3（假定有效 17 GB/s） | Gemma4 E4B 約 2 tok/s；26B-A4B 4.22 tok/s |
+| RTX 2050 4 GB | GDDR6（廠商規格） | [規劃](docs/RTX2050_LLM_Harness_Plan.md)，未實測 |
+| Mac Mini M4 32 GB | UMA 120 GB/s（廠商規格） | 設計估算，未實測 |
 
 ---
 
@@ -420,103 +416,29 @@ psutil.cpu_affinity([2, 3])  # llama-server 固定至核心 2+3
 
 ---
 
-## 進階技術深度解析 / Advanced Optimization Techniques
+## 參考文獻 / References
 
-### TurboQuant+ — K-quant 混合精度量化
-
-每個 32-weight super-block 自適應混合 4-bit/5-bit/6-bit，配合 imatrix 校準（886 個資料區塊），在 5.03 GB 體積下維持接近 FP16 品質（PPL 損失 < 0.8%）。
-
-### KV Cache 三層卸載（Phase 2）
-
-Qwen3-1.7B（$L=28, H=16, d_h=128, N=2048$）：KV ≈ 448 MB。透過 VRAM→RAM→Disk LRU 層級結構，有效上下文從 2K 擴展至 18K+，代價為提示重播（預填充速度 3–5× 解碼速度）。
-
-### 方向性引導代理（Phase 3）
-
-無需模型內部梯度存取，以四層代理實現 $\mathbf{h}_l' = \mathbf{h}_l + \alpha\hat{\mathbf{d}}$ 的效果。實驗：程式碼引導後 $T_{\text{eff}} = 0.40$，創意引導後 $T_{\text{eff}} = 1.00$。
-
-### MoE 專家 RAM 池（Phase 4）
-
-**專家激活局部性（實驗性）：**
-$$\Pr[\text{top}_k(g(\mathbf{x}_{t_i})) \cap \text{top}_k(g(\mathbf{x}_{t_{i+1}})) \neq \emptyset] > 0.85$$
-
-這使得區塊邊界事件觸發的專家預取命中率顯著高於反應式載入。
-
-### Flash-MoE（Mac M4 Phase 6）
-
-Flash Attention $O(N^2) \to O(N)$ + MoE 稀疏激活 = Flash-MoE 融合優化。GT 1030 因 CPU/GPU 設備分割無法啟用；Mac M4 UMA 消除此限制。
-
-### LoRA 自迴圈蒸餾（Phase 7）
-
-$$W' = W + BA, \quad B \in \mathbb{R}^{d \times r}, A \in \mathbb{R}^{r \times k}, \quad r \ll \min(d,k)$$
-
-EMA 品質更新（α=0.3）+ 品質閘控（Q ≥ 0.7）JSONL 匯出 → 未來 LoRA 訓練數據集。
-
----
-
-## 參考文獻與專利 / References & Patents
-
-### 學術論文
+完整參考文獻（含 MoE 卸載、專家預測、路由分析、路由微調、KV 快取與檢索等相關研究）見論文 §2.8 與文末：[中文](docs/thesis_zh.md)、[English](docs/thesis_en.md)。與本研究最接近的幾項：
 
 | 主題 | 來源 |
 |------|------|
-| MoE 稀疏門控 | Shazeer et al., [arXiv:1701.06538](https://arxiv.org/abs/1701.06538) (2017) |
-| Flash Attention | Dao et al., [arXiv:2205.14135](https://arxiv.org/abs/2205.14135) (2022) |
-| LLM.int8() 量化 | Dettmers et al., [arXiv:2208.07339](https://arxiv.org/abs/2208.07339) (2022) |
-| GPTQ 量化 | Frantar et al., [arXiv:2210.17323](https://arxiv.org/abs/2210.17323) (2022) |
-| LoRA 低秩適配 | Hu et al., [arXiv:2106.09685](https://arxiv.org/abs/2106.09685) (2022) |
-| 表示工程（引導） | Zou et al., [arXiv:2310.01405](https://arxiv.org/abs/2310.01405) (2023) |
-| FlexGen 卸載 | Sheng et al., ICML 2023 |
-| Shannon 熵 | Shannon (1948), Bell System Technical Journal |
-| Mixtral MoE | Jiang et al., [arXiv:2401.04088](https://arxiv.org/abs/2401.04088) (2024) |
-| DeepSeek-Coder-V2 | DeepSeek-AI, [arXiv:2406.11931](https://arxiv.org/abs/2406.11931) (2024) |
-
-### 相關專利
-
-| 專利號 | 持有人 | 差異化維度 |
-|--------|--------|----------|
-| US10,817,783B1 | Google LLC | Spec-Experts 外部運作，非參數，區塊粒度而非 token |
-| US11,423,285B2 | Microsoft | Spec-Experts 訊號來自模型本身，無獨立分類器 |
-| US20230409774A1 | Meta | Spec-Experts 時序多路復用，非多加速器並行 |
-| WO2024/053456A1 | Google DeepMind | Spec-Experts 純推理時，無訓練時修改 |
-| US11,580,423B1 | Amazon | Spec-Experts 純軟體，與任何 llama.cpp 伺服器相容 |
-| US20240169235A1 | NVIDIA | Spec-Experts 語義粒度路由，高於硬體流水線層次 |
-
----
-
-## 近期研究：MoE 專家路由量測與 LoRA 專家集合縮小 / Expert Routing Study
-
-**這個 repo 在做什麼：** 讓 Gemma4 這類大型模型在 2 GB VRAM 的舊硬體（i5-4460 + GT 1030）上可用，並研究 MoE 模型「每個 token 實際用到哪些專家」，作為專家快取（RAM 池）與 LoRA 訓練的依據。
-
-| 研究項目（Gemma4 26B-A4B，10 個 session、約 6.8 萬 token 的逐 token 序列） | 結果 |
-|---|---|
-| 相鄰 token 的專家集合有交集的機率 | 0.915（均勻隨機 0.412；打亂順序 0.737） |
-| 各區塊類型的專家集合大小（涵蓋 90% 路由質量，每層共 128） | reasoning 62、code 49、factual 50、creative 52 |
-| 專家池命中率（每層 57 個專家） | 區塊邊界預取 0.940、LRU 0.939 |
-| 只動 attention／稠密 MLP 的 LoRA | 專家集合變化 0% |
-| 只掛在路由器上的 LoRA（留出 session） | 專家集合縮小約 33%，與基底 next-token 一致率 0.84 |
-| 同一顆 LoRA（全新生成的 session） | 專家集合縮小 27.5%，一致率 0.835 |
-
-- **量測方法**：用 ctypes 從 llama.cpp 讀取每層路由器的 top-k（`affinity_pipeline/tier2_ctypes.py`、`scripts/tier2_locality.py`）；結構位移由該版本標頭編譯量出，不手抄。
-- **專家池重放**：`scripts/pool_replay.py`。**LoRA**：`scripts/h2_targets.py`、`scripts/h2_router_lora.py`、`scripts/h2_comp.py`。
-- **硬體**：gx10 模擬受限環境（核心 0–4、nice 10、GPU 預算 1.0 GiB）；GT 1030 上以 Windows b8679 重放前 1280 個 token（局部性 0.910，與 gx10 的專家使用矩陣相關 0.9972）。
-- **論文**：[docs/thesis_zh.md](docs/thesis_zh.md)、[docs/thesis_en.md](docs/thesis_en.md)；復現指令見論文附錄 C；證據與原始輸出在 `tools/slice_runner/runs/S8/`。
-
-**Embedding 延伸（2026-11）：** 檢驗小型 embedding 模型能否協助專家池選擇、路由預測與回答的事實正確性（12 個 session 的留一法重放；24 題端到端；預先登記判準）。
-
-| 研究項目 | 結果 |
-|---|---|
-| 路由指紋（前 32 個 token 的專家分布）選固定池 vs 類型池（C=57） | 0.914 vs 0.865；預先登記判準達成 |
-| embedding 檢索專家剖面選固定池 vs 類型池（C=48/57/64） | +0.02～+0.025；預先登記判準尚未達成（C=32 +0.012）；允許即時補載（LRU）時無差異 |
-| 小型 embedder 成本（2 核、無 GPU，gx10 量測） | bge-small 每 chunk 0.7 s；常駐記憶體 392 MiB（超過 300 MiB 目標） |
-| 文件檢索 hit@3（40 題） | BM25 0.650；最佳 embedding（Qwen3-Embedding-0.6B）0.525 |
-| 檢索增強後的 24 題關鍵事實平均分（Gemma4 26B-A4B） | 0.076 → 0.53～0.63（+0.45～+0.56）；只取前 2 段時新增 prompt 最大 703 token（上限 1024），+0.40～+0.43 |
-| `multilingual-e5-small` 英文題 hit@3 偏低（0.10）的診斷 | 前綴、截斷、跨語言偏差皆非原因；向量空間對比度最低（chunk 間餘弦均值 0.882）；原因部分查明 |
-
-- **做法與限制**：規劃、預先登記的判準與各切片驗收紀錄見 [docs/embedding_research_plan_2026-11-19.md](docs/embedding_research_plan_2026-11-19.md)；結果與證據檔在 `docs/embedding_plan/evidence/`；復現指令見論文附錄 D。embedder 記憶體為 gx10 的 CUDA 版量測，目標機器需另行量測。
+| 專家卸載與 LRU 快取 | Eliseev & Mazur, [arXiv:2312.17238](https://arxiv.org/abs/2312.17238) |
+| 稀疏感知專家快取 | MoE-Infinity, [arXiv:2401.14361](https://arxiv.org/abs/2401.14361) |
+| 局部路由一致性 | Liang et al., [arXiv:2505.16056](https://arxiv.org/abs/2505.16056) |
+| 快取替換策略比較 | SpecMD, [arXiv:2602.03921](https://arxiv.org/abs/2602.03921) |
+| 路由器微調提升專家重用 | ReMoE, [arXiv:2605.27081](https://arxiv.org/abs/2605.27081) |
+| 微調使專家使用集中 | MELINOE, [arXiv:2602.11192](https://arxiv.org/abs/2602.11192) |
+| 路由器 LoRA 與剪枝 | Janati et al., [arXiv:2608.07890](https://arxiv.org/abs/2608.07890) |
 
 ---
 
 ## Changelog
+
+### v2.3.0 (2026-11-29) — 文獻回顧與證據標示修訂
+- 論文相關研究改寫並擴充，參考文獻重新核對；移除經查核與敘述不符的專利清單
+- 更正先前版本中以手寫輸入或寫死數列產生、卻列為實驗結果的數字（Phase 1、6、7），並更正 Mixtral 激活參數量、Qwen3-1.7B KV 用量、熵的對數底與品質評分公式
+- AI 工具由作者欄改列於「生成式 AI 使用揭露」
+- README 重整，補上研究總覽、假設判定與角色模型篩選等項目
 
 ### v2.2.0 (2026-11-22) — Embedding 輔助研究
 - 新增 embedding 選池、路由指紋、檢索增強回答的離線與端到端評估（`scripts/a_embedding_pools.py`、`routing_fingerprint_eval.py`、`embed_cost.py`、`eval_rag_retrieval.py`、`rag_e2e.py`）
@@ -534,8 +456,8 @@ EMA 品質更新（α=0.3）+ 品質閘控（Q ≥ 0.7）JSONL 匯出 → 未來
 - ✅ Phase 4：MoE 專家 RAM 池（Mixtral-8x7B + DeepSeek-Coder-V2-Lite）
 - ✅ Phase 5：邊緣 VLM 路由器（GT 1030 + Jetson + Android + ARM）
 - ✅ Phase 6：Mac M4 Metal 專家池（Flash Attn + NVMe 分頁 + UMA 釘選）
-- ✅ Phase 7：AGI 自迴圈（LoRA 適配器池 + 串流蒸餾 + EMA 品質更新）
-- ✅ 博士論文：中英文七章完整版（含 LaTeX 公式 + 25 篇參考文獻 + 6 個專利引用）
+- ✅ Phase 7：自迴圈（LoRA 適配器池 + 串流蒸餾 + EMA 品質更新）
+- ✅ 論文初稿（中英文）
 
 ### v1.1.0 (2026-05-14)
 - 新增 `Others_AI.MD`：Mac Mini M4 32GB 平台規劃
@@ -555,5 +477,5 @@ EMA 品質更新（α=0.3）+ 品質閘控（Q ≥ 0.7）JSONL 匯出 → 未來
 
 Apache 2.0 — See [LICENSE](LICENSE) for details.
 
-> 本專案由 Claude Sonnet 4.6 協助開發  
-> Built with assistance from Claude Code (Anthropic)
+> 本專案在生成式 AI 工具協助下開發，詳見論文的揭露一節。  
+> Developed with the assistance of generative AI tools; see the disclosure section of the thesis.

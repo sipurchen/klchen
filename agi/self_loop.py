@@ -1,6 +1,6 @@
 """
 Phase 7 — AGI Self-Loop
-Streaming distillation + LoRA adapter pool + self-reinforcement loop.
+Streaming distillation + LoRA adapter pool + self-loop prototype (not yet run end to end).
 
 Architecture:
   [Perception] → [Monitor] → [Chunk Classifier]
@@ -184,7 +184,7 @@ class StreamingDistillation:
 
 class AGISelfLoop:
     """
-    Autonomous self-reinforcement loop.
+    Self-loop prototype.
     Each iteration:
       1. Generate response for task (with current adapters + steering)
       2. Score quality via distillation evaluator
